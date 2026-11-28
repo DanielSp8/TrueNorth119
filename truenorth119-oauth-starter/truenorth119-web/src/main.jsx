@@ -42,7 +42,10 @@ function App() {
       <button onClick={() => callApi('/api/profile')}>Create / load MySQL profile</button>
       <button onClick={() => auth.signoutRedirect().catch(err => setError(err.message))}>Sign out</button>
       <pre>{result}</pre>
-    </> : <button onClick={() => auth.signinRedirect().catch(err => setError(err.message))}>Sign in</button>}
+    </> : <div>
+      <button onClick={() => auth.signinRedirect().catch(err => setError(err.message))}>Sign in</button>
+      <p><a href="http://127.0.0.1:9000/register">Create account</a></p>
+    </div>}
     {error && <p role="alert">Error: {error}</p>}
   </main>;
 }

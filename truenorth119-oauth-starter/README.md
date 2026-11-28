@@ -1,112 +1,69 @@
-# TrueNorth119 OAuth2 + OIDC Starter (development only)
+# TrueNorth119: registration and persistent login upgrade
 
-This **example starter** contains:
+**Purpose:** Upgrade the original working `truenorth119-oauth-starter` (Spring Boot 4.1.2, Java 21, React and MySQL). This ZIP contains **changed/new files only**; it is **not** a standalone complete project. The `truenorth119-api` module is unchanged.
 
-- `truenorth119-auth`: Spring Security Authorization Server (port **9000**), local demo account, OAuth2/OIDC Authorization Code + PKCE, JWT signing.
-- `truenorth119-api`: Spring Boot Resource Server (port **8080**) that validates the token's signature, issuer, expiry, scope and audience; connects to your **MySQL `truenorth119`** database.
-- `truenorth119-web`: Vite + React sample (port **5173**), using `oidc-client-ts`.
-- `database/`: your earlier MySQL schema and a **run-once** migration adding the OIDC subject fields to `users`.
+## 0. Protect your progress
+Back up or commit the current working project before copying files. Do not overwrite customizations blindly; compare changes. Never commit account passwords, MySQL credentials, session cookies or JWTs.
 
-**Requires:** Java 21, Maven, Node.js 20.19+ or 22.12+, npm, MySQL 8.0.16+, MySQL Workbench.
-
-All three applications must consistently use **127.0.0.1** (not `localhost`) for their configured development URLs.
-
-## 1. MySQL in Workbench
-
-If the initial database does not exist, run `database/001_initial_schema.sql` once (this is a fresh database schema!).
-
-Then run `database/002_add_oauth_identity.sql` **exactly once**, against the `truenorth119` database. If you've already added `auth_issuer` and `auth_subject`, do not run the migration again.
-
-Create a dedicated MySQL account, with a strong password of your own (don't commit it to Git):
+## 1. Create the auth database in Workbench
+Run `database/003_auth_accounts.sql` once with an admin MySQL account. It creates a separate `truenorth119_auth` database so your existing `truenorth119` data stays untouched. Then, using your administrative connection, create a MySQL user (choose a unique strong password):
 
 ```sql
-CREATE USER 'truenorth_app'@'localhost' IDENTIFIED BY 'replace-with-a-strong-password';
-GRANT SELECT, INSERT, UPDATE, DELETE ON truenorth119.* TO 'truenorth_app'@'localhost';
+CREATE USER 'truenorth_auth'@'localhost' IDENTIFIED BY 'CHOOSE-A-STRONG-PASSWORD';
+GRANT SELECT, INSERT, UPDATE ON truenorth119_auth.* TO 'truenorth_auth'@'localhost';
 ```
 
-Depending on how your MySQL server resolves 127.0.0.1, you may also need an account with host `127.0.0.1`, or instead change the JDBC URL to `localhost` in `truenorth119-api/src/main/resources/application.yml`. This change is unrelated to OAuth issuer URLs.
+If user exists already, `ALTER USER ... IDENTIFIED BY ...` instead of CREATE USER. Run these commands privately; do not commit a script with the real password.
 
-## 2. Start the authorization server
+## 2. Copy files into existing starter
+Copy the included `truenorth119-auth/` files over the matching paths in your project:
 
-In terminal 1:
+- `truenorth119-auth/pom.xml` (new JDBC, MySQL, Thymeleaf, Validation dependencies)
+- `truenorth119-auth/src/main/resources/application.yml` (new auth DB connection)
+- `truenorth119-auth/src/main/java/com/truenorth119/auth/SecurityConfig.java` (MySQL-backed UserDetailsService; keeps OAuth2 registered clients and PKCE; adds stable UUID subject)
+- `truenorth119-auth/src/main/java/com/truenorth119/auth/RegistrationForm.java` (new)
+- `truenorth119-auth/src/main/java/com/truenorth119/auth/RegistrationController.java` (new)
+- `truenorth119-auth/src/main/resources/templates/register.html` (new)
+- `truenorth119-auth/src/main/resources/templates/registration-success.html` (new)
+
+Optional: copy `truenorth119-web/src/main.jsx`, or add a link to `http://127.0.0.1:9000/register` to your existing React sign-in screen manually. The REST API does not change.
+
+## 3. Run in Git Bash
+From your existing `truenorth119-auth` directory:
 
 ```bash
-cd truenorth119-auth
-mvn spring-boot:run
+export AUTH_DB_USERNAME="truenorth_auth"
+read -r -s -p "Authorization DB password: " AUTH_DB_PASSWORD
+echo
+export AUTH_DB_PASSWORD
+mvn clean spring-boot:run
 ```
 
-Open http://127.0.0.1:9000/.well-known/openid-configuration and confirm metadata appears. The OAuth2 server includes a **development-only** account: `demo` / `dev-only-password`.
+Keep the terminal running. In a browser open `http://127.0.0.1:9000/register`.
 
-To change that password, set `DEMO_PASSWORD` before startup (recommended even for private dev):
+## 4. Register a user
+Create a username (3–30 lowercase letters/digits/underscores), email and unique password (12–72 chars and at most 72 UTF-8 bytes). After registration, follow the link to React. Click **Sign in** and use the new username and password. The `demo` user no longer exists.
 
-PowerShell: `$env:DEMO_PASSWORD = "my-local-test-password"`
-
-**Never expose this demo auth service to the public internet.** Its RSA signing keys, registered client and demo account are in-memory. Restarting rotates its key and invalidates old access tokens.
-
-## 3. Start the secured REST API
-
-In terminal 2 set your DB credentials and run:
-
-PowerShell:
-
-```powershell
-$env:DB_USERNAME = "truenorth_app"
-$env:DB_PASSWORD = "your-database-password"
-cd truenorth119-api
-mvn spring-boot:run
-```
-
-Bash:
-
-```bash
-export DB_USERNAME=truenorth_app
-export DB_PASSWORD='your-database-password'
-cd truenorth119-api
-mvn spring-boot:run
-```
-
-Unauthenticated request test (should be `401`):
-
-`curl -i http://127.0.0.1:8080/api/me`
-
-If you see a connection failure, confirm MySQL Server is running, schema exists, and credentials work. Workbench is a SQL editor, not the server process itself.
-
-## 4. Start React
-
-In terminal 3:
-
-```bash
-cd truenorth119-web
-npm install
-npm run dev
-```
-
-Open http://127.0.0.1:5173 and click **Sign in**. Use the development credentials from step 2. Click **Test secured API** to call `/api/me`; then click **Create / load MySQL profile** to call `/api/profile`. Check MySQL Workbench with:
+## 5. Verify persistence and API
+Run in MySQL Workbench:
 
 ```sql
-SELECT id, username, auth_issuer, auth_subject FROM truenorth119.users;
+SELECT subject_id, username, email, enabled, created_at
+FROM truenorth119_auth.auth_accounts;
 ```
 
-## 5. First milestone checklist
+The actual password is stored as a BCrypt hash in `password_hash`. Do not display hashes in logs or web responses. If React is already running, refresh it. Log out of the existing demo session before logging in again. If needed clear the local React session in browser dev tools (not necessary if signout works). Your auth signing keys still rotate when the auth server restarts, so old tokens expire/are invalidated.
 
-- Auth server discovery metadata responds at `/.well-known/openid-configuration`.
-- `GET /api/me` with no access token returns **401**.
-- React redirects to the auth server and returns to `/callback` after successful login.
-- React `Test secured API` displays **200** and the authenticated subject.
-- React `Create / load MySQL profile` displays **200** and a MySQL user record.
+Start the API in its own terminal as before (it still uses `DB_USERNAME` and `DB_PASSWORD`, which are different from the new `AUTH_DB_...` credentials), then use **Create / load MySQL profile**. The new auth JWT has a stable UUID `sub`, and the `users` profile is matched by `auth_issuer` + `auth_subject` as before.
 
-## Design / production TODOs
+## 6. What is and isn't complete
+- Included: signup form with validation and CSRF; unique MySQL accounts; BCrypt password hashes; login against MySQL; stable `sub` UUID; private auth DB.
+- Not included: verified email; password reset; MFA; login/registration rate limiting; persistent OAuth2 authorizations/client registrations; persistent signing keys; real account deletion; password-change UI; audit logs; production HTTPS; backend-for-frontend for web; mobile client registration. This is **local development only** and not safe to expose publicly.
+- Database scripts are plain SQL as requested; no Flyway or other migration tool.
 
-This is **not production-ready**. Before deploying: persist and rotate signing keys securely, use HTTPS, store registered clients and authorizations in a persistent database, implement durable account registration and secure password reset, rate limiting, MFA and anti-abuse, replace demo user, customize `sub` to a stable immutable account identifier, implement concurrency-safe first-login provisioning, observability, migrations with Flyway, hardened scopes/consent, logout/session controls and secure token lifecycle. For browser production use a Backend-for-Frontend where practical, with HttpOnly cookies and CSRF protection, or carefully secure the public PKCE SPA per RFC 10017. For React Native register a separate public PKCE client and use external system browser and OS secure storage.
+If compilation fails, share the earliest Maven error, not just BUILD FAILURE. The package has been reviewed against Spring Security 7.1 docs, but the Java services could not be compiled inside this environment (Maven dependencies unavailable).
 
-Don't store passwords or access tokens in your `users` table. Don't use a caller-provided user ID to authorize theme access. Use `jwt.getIssuer()` and `jwt.getSubject()` to resolve the signed-in user and check owner/share permissions for **every** themes/verses query.
-
-This starter was authored from current official documentation but **could not be compiled/executed in the authoring environment** (Maven dependencies were unavailable). Resolve any dependency/API differences against Spring Boot 4.1.2 and Spring Security 7.1.2 official documentation.
-
-### Sources
-
-- https://docs.spring.io/spring-security/reference/servlet/oauth2/authorization-server/getting-started.html
-- https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html
-- https://docs.spring.io/spring-boot/reference/using/build-systems.html
-- https://www.rfc-editor.org/rfc/rfc10017.html
-- https://www.rfc-editor.org/rfc/rfc8252.html
+Official references:
+https://docs.spring.io/spring-security/reference/7.1/servlet/authentication/passwords/jdbc.html
+https://docs.spring.io/spring-security/reference/7.1/servlet/authentication/passwords/form.html
+https://docs.spring.io/spring-security/reference/7.1/servlet/oauth2/authorization-server/core-model-components.html

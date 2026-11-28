@@ -4,6 +4,7 @@ server:
 spring:
   application:
     name: truenorth119-auth
-
-truenorth119:
-  demo-password: ${DEMO_PASSWORD:dev-only-password}
+  datasource:
+    url: jdbc:mysql://127.0.0.1:3306/truenorth119_auth?connectionTimeZone=UTC
+    username: ${AUTH_DB_USERNAME}
+    password: ${AUTH_DB_PASSWORD}

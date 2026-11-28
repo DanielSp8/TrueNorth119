@@ -12,7 +12,9 @@ import java.security.interfaces.RSAPublicKey;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -20,9 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.provisioning.JdbcUserDetailsManager;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -39,7 +39,6 @@ import org.springframework.security.oauth2.server.authorization.settings.TokenSe
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -68,20 +67,24 @@ public class SecurityConfig {
     @Bean
     @Order(2)
     SecurityFilterChain loginEndpoints(HttpSecurity http) throws Exception {
-        http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+        http.authorizeHttpRequests(auth -> auth
+                .requestMatchers("/register").permitAll()
+                .anyRequest().authenticated())
             .formLogin(Customizer.withDefaults());
         return http.build();
     }
 
     @Bean
-    UserDetailsService users(PasswordEncoder encoder,
-                             @Value("${truenorth119.demo-password}") String demoPassword) {
-        // Only a local-development account. Replace with persistent identities.
-        UserDetails demo = User.withUsername("demo")
-            .password(encoder.encode(demoPassword))
-            .roles("USER")
-            .build();
-        return new InMemoryUserDetailsManager(demo);
+    JdbcUserDetailsManager users(DataSource dataSource) {
+        // Spring Security reads user credentials using these custom SQL queries.
+        JdbcUserDetailsManager manager = new JdbcUserDetailsManager(dataSource);
+        manager.setUsersByUsernameQuery(
+            "SELECT username, password_hash, enabled " +
+            "FROM auth_accounts WHERE username = ?");
+        manager.setAuthoritiesByUsernameQuery(
+            "SELECT username, 'ROLE_USER' AS authority " +
+            "FROM auth_accounts WHERE username = ?");
+        return manager;
     }
 
     @Bean
@@ -113,11 +116,26 @@ public class SecurityConfig {
     }
 
     @Bean
-    OAuth2TokenCustomizer<JwtEncodingContext> tokenCustomizer() {
+    OAuth2TokenCustomizer<JwtEncodingContext> tokenCustomizer(JdbcTemplate jdbc) {
         return context -> {
-            if (OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
-                // Make our API an explicit intended recipient of the access token.
+            boolean accessToken = OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType());
+            boolean idToken = OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue());
+            if (!accessToken && !idToken) return;
+
+            // Stable UUID is the subject in BOTH token types. Username may be
+            // changed in a future account-management feature without breaking
+            // links in the application's users table.
+            String username = context.getPrincipal().getName();
+            String subject = jdbc.queryForObject(
+                "SELECT subject_id FROM auth_accounts WHERE username = ?",
+                String.class, username);
+            if (subject == null) throw new IllegalStateException("Account not found");
+            context.getClaims().subject(subject);
+
+            if (accessToken) {
                 context.getClaims().audience(List.of("truenorth119-api"));
+            } else {
+                context.getClaims().claim("preferred_username", username);
             }
         };
     }

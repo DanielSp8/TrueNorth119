@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Create your TrueNorth119 account</title>
+  <style>
+    body { font: 16px system-ui,sans-serif; background:#f6f7fa; color:#182436; margin:0; }
+    main { max-width:440px; margin:5vh auto; background:#fff; border-radius:14px; padding:28px; box-shadow:0 6px 26px #0001; }
+    h1 {margin-top:0} label {display:block; margin-top:15px; font-weight:650}
+    input {box-sizing:border-box; width:100%; padding:11px; margin-top:6px; border-radius:7px; border:1px solid #b7c0d0; font:inherit}
+    button {border:0; color:white; background:#214e88; padding:12px 20px; border-radius:8px; margin-top:20px; cursor:pointer; font:inherit; width:100%}
+    .error {color:#a12a2a;font-size:.9em} .hint {color:#566276;font-size:.88em} a {color:#214e88}
+  </style>
+</head>
+<body>
+<main>
+  <h1>Create your account</h1>
+  <p>Build your private Scripture collections and share themes with others.</p>
+  <form th:action="@{/register}" th:object="${registration}" method="post">
+    <!-- Thymeleaf automatically includes the Spring Security CSRF token. -->
+    <div class="error" th:if="${#fields.hasGlobalErrors()}">
+      <p th:each="err : ${#fields.globalErrors()}" th:text="${err.defaultMessage}"></p>
+    </div>
+    <label for="username">Username</label>
+    <input id="username" th:field="*{username}" autocomplete="username" required minlength="3" maxlength="30" />
+    <div class="error" th:if="${#fields.hasErrors('username')}" th:errors="*{username}"></div>
+    <p class="hint">3–30 lowercase letters, numbers, or underscores; start with a letter.</p>
+    <label for="email">Email</label>
+    <input id="email" type="email" th:field="*{email}" autocomplete="email" required maxlength="254" />
+    <div class="error" th:if="${#fields.hasErrors('email')}" th:errors="*{email}"></div>
+    <label for="password">Password</label>
+    <input id="password" type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="72" />
+    <div class="error" th:if="${#fields.hasErrors('password')}" th:errors="*{password}"></div>
+    <p class="hint">At least 12 characters. Use a unique password.</p>
+    <label for="confirmPassword">Confirm password</label>
+    <input id="confirmPassword" type="password" name="confirmPassword" autocomplete="new-password" required />
+    <div class="error" th:if="${#fields.hasErrors('confirmPassword')}" th:errors="*{confirmPassword}"></div>
+    <button type="submit">Create account</button>
+  </form>
+  <p><a href="http://127.0.0.1:5173/">Back to TrueNorth119</a></p>
+</main>
+</body>
+</html>
