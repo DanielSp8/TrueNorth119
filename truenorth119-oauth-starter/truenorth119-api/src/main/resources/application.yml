@@ -18,3 +18,11 @@ spring:
         jwt:
           issuer-uri: http://127.0.0.1:9000
           audiences: truenorth119-api
+
+#Scripture API Configuration
+scripture:
+  api:
+    base-url: https://bible.helloao.org
+    default-translation: BSB
+    connect-timeout: 5s
+    read-timeout: 10s
